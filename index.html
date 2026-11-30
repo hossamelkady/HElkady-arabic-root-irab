@@ -72,15 +72,37 @@ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
 document.querySelectorAll('[data-w]').forEach(a=>a.onclick=()=>{$('w').value=a.dataset.w;go1();});
 document.querySelectorAll('[data-s]').forEach(a=>a.onclick=()=>{$('s').value=a.dataset.s;go2();});
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function ai(system,user,ms=45000,retried){
-  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);
-  try{
-    const r=await fetch('https://text.pollinations.ai/openai',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl.signal,
-      body:JSON.stringify({model:'openai',temperature:0.1,messages:[{role:'system',content:system},{role:'user',content:user}]})});
-    if(r.status===402||r.status===429){await new Promise(z=>setTimeout(z,((+r.headers.get('retry-after')||5)+1)*1000));if(retried)throw new Error('الخدمة المجانية مشغولة، حاول بعد دقيقة');return ai(system,user,ms,true);}
-    if(!r.ok) throw new Error('HTTP '+r.status);
-    const j=await r.json();return j.choices[0].message.content;
-  } finally{clearTimeout(t);}
+const sleep=ms=>new Promise(z=>setTimeout(z,ms));
+async function ai(system,user,status){
+  const key='c1:'+system.length+':'+user;
+  try{const c=localStorage.getItem(key);if(c)return c;}catch(e){}
+  let last='';
+  for(let i=0;i<6;i++){
+    const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),40000);
+    let wait=0;
+    try{
+      const r=await fetch('https://text.pollinations.ai/openai',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctl.signal,
+        body:JSON.stringify({model:'openai',temperature:0.1,messages:[{role:'system',content:system},{role:'user',content:user}]})});
+      if(r.ok){const j=await r.json();const txt=j.choices[0].message.content;try{localStorage.setItem(key,txt);}catch(e){}return txt;}
+      last='HTTP '+r.status;
+      if(r.status===402||r.status===429){
+        let ra=+r.headers.get('retry-after');
+        if(!ra){try{const m=(await r.text()).match(/(\d+)s/);ra=m?+m[1]:45;}catch(e){ra=45;}}
+        wait=ra+1;
+        if(status)status('الخدمة المجانية تسمح بطلب واحد كل 45 ثانية تقريباً. سأعيد المحاولة تلقائياً بعد '+wait+' ثانية...');
+      } else if(r.status>=500){
+        wait=3*(i+1);
+        if(status)status('الخدمة المجانية مشغولة مؤقتاً ('+r.status+'). إعادة المحاولة بعد '+wait+' ثوانٍ...');
+      } else throw new Error(last);
+    }catch(e){
+      if(e.message&&/^HTTP 4/.test(e.message))throw e;
+      last=e.name==='AbortError'?'انتهت المهلة':'تعذر الاتصال';
+      wait=wait||4*(i+1);
+      if(status)status('تعذّر الاتصال. إعادة المحاولة بعد '+wait+' ثوانٍ...');
+    }finally{clearTimeout(t);}
+    await sleep(wait*1000);
+  }
+  throw new Error(last||'فشل');
 }
 async function go1(){
   const w=$('w').value.trim().split(/\s+/)[0];
@@ -92,7 +114,7 @@ async function go1(){
   out.innerHTML=h+'<div class="box mut" id="aibox">جارٍ المراجعة بالذكاء الاصطناعي...</div>';
   $('g1').disabled=true;
   try{
-    const txt=await ai('أنت خبير صرف عربي. المطلوب جذر الكلمة الثلاثي أو الرباعي (الحروف الأصلية، مع إظهار حرف العلة الصحيح و/أو الهمزة والتضعيف الأصلي). أجب بصيغة JSON فقط بلا أي نص آخر وبهذه المفاتيح: root (الحروف مفصولة بمسافة)، wazn (وزن الكلمة)، pos (نوعها: اسم/فعل/حرف...)، meaning (معنى مختصر)، family (3 كلمات مشتقة من نفس الجذر، مفصولة بفاصلة)، note (اختياري عند وجود لبس).','الكلمة: '+w);
+    const txt=await ai('أنت خبير صرف عربي. المطلوب جذر الكلمة الثلاثي أو الرباعي (الحروف الأصلية، مع إظهار حرف العلة الصحيح و/أو الهمزة والتضعيف الأصلي). أجب بصيغة JSON فقط بلا أي نص آخر وبهذه المفاتيح: root (الحروف مفصولة بمسافة)، wazn (وزن الكلمة)، pos (نوعها: اسم/فعل/حرف...)، meaning (معنى مختصر)، family (3 كلمات مشتقة من نفس الجذر، مفصولة بفاصلة)، note (اختياري عند وجود لبس).','الكلمة: '+w,m=>{$('aibox').textContent=m;});
     const m=txt.match(/\{[\s\S]*\}/);const j=JSON.parse(m[0]);
     const same=local&&j.root&&j.root.replace(/\s/g,'').replace(/[أإآ]/g,'ا')===local.root;
     $('aibox').className='box';
@@ -108,13 +130,13 @@ async function go1(){
 }
 async function go2(){
   const s=$('s').value.trim();if(!s)return;
-  const out=$('r2');out.innerHTML='<div class="box mut">جارٍ الإعراب...</div>';$('g2').disabled=true;
+  const out=$('r2');out.innerHTML='<div class="box mut">جارٍ الإعراب... (قد يستغرق حتى دقيقة)</div>';$('g2').disabled=true;
   try{
-    const txt=await ai('أنت نحوي عربي متمكن. أعرب الجملة المعطاة إعراباً مفصلاً كلمة كلمة. لكل كلمة اذكر: نوعها، وحالتها الإعرابية (مرفوع/منصوب/مجرور/مجزوم/مبني على ...)، وموقعها (فاعل، مفعول به، خبر...) وعلامة الإعراب أو البناء وسبب ذلك. اذكر محل الجمل (أو لا محل لها) إن وجدت. اكتب كل كلمة في سطر يبدأ بـ "- " ثم الكلمة بالتشكيل بين ** **. إن وجد وجهان معتبران فاذكرهما. لا تضف مقدمة ولا خاتمة. كن دقيقاً ولا تخترع.','أعرب: '+s,60000);
+    const txt=await ai('أنت نحوي عربي متمكن. أعرب الجملة المعطاة إعراباً مفصلاً كلمة كلمة. لكل كلمة اذكر: نوعها، وحالتها الإعرابية (مرفوع/منصوب/مجرور/مجزوم/مبني على ...)، وموقعها (فاعل، مفعول به، خبر...) وعلامة الإعراب أو البناء وسبب ذلك. اذكر محل الجمل (أو لا محل لها) إن وجدت. اكتب كل كلمة في سطر يبدأ بـ "- " ثم الكلمة بالتشكيل بين ** **. إن وجد وجهان معتبران فاذكرهما. لا تضف مقدمة ولا خاتمة. كن دقيقاً ولا تخترع.','أعرب: '+s,m=>{out.innerHTML='<div class="box mut">'+esc(m)+'</div>';});
     let html=esc(txt).split('\n').filter(l=>l.trim()).map(l=>'<div class="iw">'+l.replace(/^-\s*/,'').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')+'</div>').join('');
     out.innerHTML='<div class="box">'+html+'</div><div class="mut" style="margin-top:8px">الإعراب مولّد بالذكاء الاصطناعي، راجعه في الجمل المعقدة.</div>';
   }catch(e){
-    out.innerHTML='<div class="box warn">تعذّر الاتصال بخدمة الإعراب المجانية ('+esc(e.message)+'). حاول بعد قليل.</div>';
+    out.innerHTML='<div class="box warn">تعذّرت الخدمة المجانية بعد عدة محاولات ('+esc(e.message)+'). هي خدمة مجانية بدون حساب وتسمح بطلب واحد كل 45 ثانية تقريباً لكل جهاز، فانتظر دقيقة واضغط أعرب مرة ثانية.</div>';
   }
   $('g2').disabled=false;
 }
