@@ -18,6 +18,9 @@ function fromStem(s){
   const notes=[];
   if(s.length>=6&&s.startsWith('است')){let t=s.slice(3);if(t.length===4&&t[2]==='ا')t=t.slice(0,2)+t[3];if(t.length===3)return {root:t,notes:['وزن استفعال/استفعل']};}
   if(s.length===3) return {root:s,notes};
+  if(s.length===6){const m=[[/^مست/,x=>x.slice(3)],[/^ان..ا./,x=>x[2]+x[3]+x[5]],[/^ا.ت.ا./,x=>x[1]+x[3]+x[5]],[/^ت..ي../,x=>x[1]+x[2]+x[3]]];for(const [re,f] of m)if(re.test(s)){const r=f(s);if(r.length===3)return {root:r,notes:[]};}}
+  if(s.length===5&&/^[يتنا]ت/.test(s)&&!/^تا/.test(s)){return {root:s.slice(2),notes:['مضارع من باب تفعّل/افتعل: الجذر تقريبي']};}
+  if(s.length===5&&/^مست/.test(s)){return {root:s.slice(3),notes:[]};}
   if(s.length===4){
     // 4-letter: try removing a pattern letter
     if(s[0]==='ا'&&/^[اتم]/.test(s)&&false){}
@@ -53,7 +56,7 @@ function extractRoot(word){
   // single-letter prefix ambiguity (كاتب، كتاب، بيت): also try without it
   if(/^[وفبكلس]/.test(w)&&!/^(ال|لل)/.test(w.slice(0)) ){
     const alt=fromStem(strip2(w));
-    if(alt.root.length===3&&alt.notes.length&&/حرف الزيادة/.test(alt.notes[0])&&w.length===4){root=alt.root;notes=alt.notes;stem=w;}
+    if(alt.root.length===3&&alt.notes.length&&/حرف الزيادة/.test(alt.notes[0])&&strip2(w).length===4){root=alt.root;notes=alt.notes;stem=w;}
   }
   if(root.length===3){
     if(root[1]==='ا'){notes.push('حرف العلة في الوسط: قد يكون و أو ي (مثل قال: قول، باع: بيع)');}
